@@ -270,55 +270,75 @@
 
     async function startScanner(forIdentify = false) {
       state.identifyMode = forIdentify;
+      const feedback = document.getElementById("scanFeedback");
+      feedback.textContent = "Starting camera...";
+    
       await stopScanner();
-
+    
       const select = document.getElementById("cameraSelect");
       if (!select.value) await populateCameras();
-
+    
       const cameraConfig = select.value
         ? { deviceId: { exact: select.value } }
         : { facingMode: { ideal: "environment" } };
-
-      state.scanner = new Html5Qrcode("reader", {
+    
+      const baseOptions = {
         formatsToSupport: [
           Html5QrcodeSupportedFormats.EAN_13,
           Html5QrcodeSupportedFormats.UPC_A
         ],
         useBarCodeDetectorIfSupported: true,
         verbose: false
-      });
-
-      await state.scanner.start(
-        cameraConfig,
-        {
-          fps: 15,
-          disableFlip: true,
-          videoConstraints: {
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-            focusMode: { ideal: "continuous" }
-          }
-          // qrbox omitted so the decoder can read smaller/distant barcodes anywhere in the frame
-        },
-        text => handleIsbn(text),
-        () => {}
-      );
-
-      // Best-effort continuous autofocus on active track without altering framing
+      };
+    
+      const runWithConstraints = async (videoConstraints) => {
+        state.scanner = new Html5Qrcode("reader", baseOptions);
+        await state.scanner.start(
+          cameraConfig,
+          {
+            fps: 15,
+            disableFlip: true,
+            videoConstraints
+          },
+          text => handleIsbn(text),
+          () => {}
+        );
+      };
+    
       try {
-        const track = document.querySelector("#reader video")?.srcObject?.getVideoTracks?.()?.[0];
-        const caps = track?.getCapabilities?.();
-        if (caps?.focusMode?.includes?.("continuous")) {
-          await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+        try {
+          await runWithConstraints({
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          });
+        } catch {
+          await stopScanner();
+          await runWithConstraints({
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          });
         }
-      } catch {}
-
-      await populateCameras();
-
-      const btn = document.getElementById("torchBtn");
-      btn.disabled = false;
-      btn.textContent = "Torch: Off";
-      state.torchOn = false;
+    
+        // Best-effort continuous autofocus after the stream is active
+        try {
+          const track = document.querySelector("#reader video")?.srcObject?.getVideoTracks?.()?.[0];
+          const caps = track?.getCapabilities?.();
+          if (caps?.focusMode?.includes?.("continuous")) {
+            await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+          }
+        } catch {}
+    
+        await populateCameras();
+    
+        const btn = document.getElementById("torchBtn");
+        btn.disabled = false;
+        btn.textContent = "Torch: Off";
+        state.torchOn = false;
+        feedback.textContent = "Camera active. Ready to scan.";
+      } catch (err) {
+        await stopScanner();
+        feedback.innerHTML = `<span class="text-rose-400">Camera failed to start:</span> ${err?.message || err}`;
+      }
     }
 
     async function stopScanner() {
