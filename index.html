@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>ShelfScan</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen pb-20">
+  <header class="sticky top-0 z-20 bg-slate-900/95 border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+    <div>
+      <h1 class="font-bold text-lg tracking-tight">ShelfScan</h1>
+      <p id="statusLine" class="text-xs text-slate-400">0 books stored</p>
+    </div>
+    <span id="shelfBadge" class="text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2.5 py-1 rounded-full">No shelf set</span>
+  </header>
+
+  <main class="max-w-xl mx-auto p-4 space-y-4">
+    <!-- SCAN TAB -->
+    <section id="tab-scan" class="space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2">
+        <label class="block text-xs uppercase tracking-wider text-slate-400">Active Shelf / Room Tag</label>
+        <div class="flex gap-2">
+          <input id="shelfInput" list="shelfHistory" placeholder="e.g. Living Room - Top Shelf"
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-400" />
+          <button id="saveShelfBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-sm font-medium">Lock</button>
+        </div>
+        <datalist id="shelfHistory"></datalist>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex gap-2">
+            <button id="startScanBtn" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 rounded-lg text-sm font-medium">Start Camera</button>
+            <button id="stopScanBtn" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-2 rounded-lg text-sm">Stop</button>
+          </div>
+          <button id="torchBtn" class="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-2 rounded-lg text-sm">Torch: Off</button>
+        </div>
+        <div id="reader" class="w-full rounded-lg overflow-hidden bg-black min-h-[240px]"></div>
+        <div class="flex gap-2">
+          <input id="manualIsbn" placeholder="Manual ISBN-13 / ISBN-10"
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+          <button id="manualAddBtn" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-sm">Add</button>
+        </div>
+        <div id="scanFeedback" class="text-sm rounded-lg p-3 bg-slate-950 border border-slate-800 text-slate-300">
+          Ready to scan.
+        </div>
+      </div>
+    </section>
+
+    <!-- IDENTIFY TAB -->
+    <section id="tab-identify" class="hidden space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold">Identify Shelf</h2>
+          <button id="resetIdentifyBtn" class="text-xs bg-slate-800 px-3 py-1.5 rounded-lg">Reset</button>
+        </div>
+        <p class="text-xs text-slate-400">Scan 1–3 books from a shelf. If all match one stored tag, the shelf name appears below.</p>
+        <button id="startIdentifyCamBtn" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 rounded-lg text-sm font-medium">Scan With Camera</button>
+        <div id="identifyResult" class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-center text-sm text-slate-300">
+          No books checked yet.
+        </div>
+        <ul id="identifyList" class="text-xs space-y-1 text-slate-400"></ul>
+      </div>
+    </section>
+
+    <!-- LIBRARY TAB -->
+    <section id="tab-library" class="hidden space-y-3">
+      <div class="flex gap-2">
+        <input id="searchInput" placeholder="Search title, author, ISBN, shelf..."
+          class="flex-1 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+        <button id="fetchMissingBtn" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs">Fetch Missing</button>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button id="exportCsvBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-xs font-medium">Export Plain CSV</button>
+        <label class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs cursor-pointer">
+          Import & Merge CSV
+          <input id="importCsvInput" type="file" accept=".csv,text/csv" class="hidden" />
+        </label>
+      </div>
+      <div id="libraryList" class="space-y-2"></div>
+    </section>
+
+    <!-- SYNC TAB -->
+    <section id="tab-sync" class="hidden space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h2 class="font-semibold">GitHub Encrypted Sync</h2>
+        <p class="text-xs text-slate-400">Credentials stay in your browser's localStorage. Library rows are encrypted client-side with AES-256-GCM before pushing.</p>
+        <div class="grid grid-cols-2 gap-2">
+          <input id="ghOwner" placeholder="GitHub username/org" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+          <input id="ghRepo" placeholder="Repository name" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <input id="ghBranch" placeholder="Branch (main)" value="main" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+          <input id="ghPath" placeholder="File path (library.csv.enc)" value="library.csv.enc" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <input id="ghToken" type="password" placeholder="Fine-grained PAT (Contents Read/Write)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+        <input id="encPass" type="password" placeholder="Encryption password (AES-256-GCM)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+        <div class="flex gap-2">
+          <button id="pullSyncBtn" class="flex-1 bg-slate-800 hover:bg-slate-700 py-2.5 rounded-lg text-sm font-medium">Pull & Merge</button>
+          <button id="pushSyncBtn" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg text-sm font-medium">Encrypt & Push</button>
+        </div>
+        <p id="syncStatus" class="text-xs text-slate-400"></p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="fixed bottom-0 inset-x-0 bg-slate-900 border-t border-slate-800 grid grid-cols-4 text-xs">
+    <button data-tab="scan" class="tab-btn py-3 text-emerald-400 font-semibold">Scan</button>
+    <button data-tab="identify" class="tab-btn py-3 text-slate-400">Shelf ID</button>
+    <button data-tab="library" class="tab-btn py-3 text-slate-400">Library</button>
+    <button data-tab="sync" class="tab-btn py-3 text-slate-400">Sync</button>
+  </nav>
+
+  <script>
+    const STORAGE_KEY = "shelfscan_books_v1";
+    const SHELF_KEY = "shelfscan_active_shelf_v1";
+    const SYNC_KEY = "shelfscan_sync_cfg_v1";
+
+    const state = {
+      books: new Map(),
+      activeShelf: localStorage.getItem(SHELF_KEY) || "",
+      scanner: null,
+      torchOn: false,
+      lastScan: { isbn: "", time: 0 },
+      identifyMode: false,
+      identifyHits: []
+    };
+
+    function normalizeIsbn(raw) {
+      return (raw || "").replace(/[^0-9X]/gi, "").toUpperCase();
+    }
+
+    function loadBooks() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+        state.books = new Map(arr.map(b => [normalizeIsbn(b.isbn), b]));
+      } catch { state.books = new Map(); }
+    }
+
+    function saveBooks() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify([...state.books.values()]));
+      updateHeader();
+      renderShelfHistory();
+    }
+
+    function renderShelfHistory() {
+      const shelves = [...new Set([...state.books.values()].map(b => b.shelf).filter(Boolean))];
+      document.getElementById("shelfHistory").innerHTML = shelves.map(s => `<option value="${s.replace(/"/g, "&quot;")}"></option>`).join("");
+    }
+
+    function updateHeader() {
+      document.getElementById("statusLine").textContent = `${state.books.size} books stored`;
+      const badge = document.getElementById("shelfBadge");
+      badge.textContent = state.activeShelf ? `Shelf: ${state.activeShelf}` : "No shelf set";
+    }
+
+    function beep(freq = 880, duration = 120) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        osc.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, duration);
+      } catch {}
+    }
+
+    async function fetchMetadata(isbn) {
+      try {
+        const r = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`);
+        const j = await r.json();
+        const item = j[`ISBN:${isbn}`];
+        if (item) {
+          return {
+            title: item.title || "",
+            author: (item.authors || []).map(a => a.name).join(", "),
+            series: (item.series || []).map(s => typeof s === "string" ? s : s.name).join(", ")
+          };
+        }
+      } catch {}
+      try {
+        const r = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`);
+        const j = await r.json();
+        const info = j.items?.[0]?.volumeInfo;
+        if (info) {
+          return {
+            title: info.title || "",
+            author: (info.authors || []).join(", "),
+            series: ""
+          };
+        }
+      } catch {}
+      return { title: "", author: "", series: "" };
+    }
+
+    async function handleIsbn(rawIsbn) {
+      const isbn = normalizeIsbn(rawIsbn);
+      if (!isbn) return;
+      const now = Date.now();
+      if (state.lastScan.isbn === isbn && now - state.lastScan.time < 1800) return;
+      state.lastScan = { isbn, time: now };
+
+      if (state.identifyMode) {
+        const existing = state.books.get(isbn);
+        state.identifyHits.push({ isbn, shelf: existing?.shelf || "(Unscanned)", title: existing?.title || isbn });
+        renderIdentify();
+        beep(existing ? 740 : 300, 140);
+        return;
+      }
+
+      const feedback = document.getElementById("scanFeedback");
+      if (state.books.has(isbn)) {
+        const existing = state.books.get(isbn);
+        beep(420, 220);
+        feedback.innerHTML = `
+          <div class="text-amber-300 font-medium">Duplicate: ${existing.title || isbn}</div>
+          <div class="text-xs text-slate-400 mt-1">Currently tagged: <b>${existing.shelf || "None"}</b></div>
+          ${state.activeShelf && state.activeShelf !== existing.shelf
+            ? `<button onclick="moveBook('${isbn}')" class="mt-2 bg-amber-500 text-slate-950 px-2.5 py-1 rounded text-xs font-semibold">Move to "${state.activeShelf}"</button>`
+            : ""}`;
+        return;
+      }
+
+      const shelf = state.activeShelf || "Unsorted";
+      const record = { isbn, title: "", author: "", series: "", shelf, scanned_at: new Date().toISOString() };
+      state.books.set(isbn, record);
+      saveBooks();
+      beep(920, 110);
+      feedback.innerHTML = `<span class="text-emerald-300">Scanned ${isbn}</span> → looking up metadata...`;
+
+      const meta = await fetchMetadata(isbn);
+      Object.assign(record, meta);
+      state.books.set(isbn, record);
+      saveBooks();
+      feedback.innerHTML = `<span class="text-emerald-300 font-medium">Added:</span> ${record.title || isbn} <span class="text-slate-400">(${record.author || "Unknown author"})</span>`;
+    }
+
+    window.moveBook = function(isbn) {
+      const b = state.books.get(isbn);
+      if (!b) return;
+      b.shelf = state.activeShelf;
+      saveBooks();
+      document.getElementById("scanFeedback").innerHTML = `<span class="text-emerald-300">Moved ${b.title || isbn} to "${state.activeShelf}".</span>`;
+    };
+
+    async function startScanner(forIdentify = false) {
+      state.identifyMode = forIdentify;
+      if (state.scanner) {
+        try { await state.scanner.stop(); } catch {}
+      }
+      const targetId = forIdentify ? "reader" : "reader";
+      state.scanner = new Html5Qrcode(targetId);
+      await state.scanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 260, height: 140 }, formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.UPC_A] },
+        text => handleIsbn(text),
+        () => {}
+      );
+    }
+
+    async function stopScanner() {
+      if (state.scanner) {
+        try { await state.scanner.stop(); await state.scanner.clear(); } catch {}
+        state.scanner = null;
+        state.torchOn = false;
+        document.getElementById("torchBtn").textContent = "Torch: Off";
+      }
+    }
+
+    document.getElementById("torchBtn").addEventListener("click", async () => {
+      try {
+        const video = document.querySelector("#reader video");
+        const track = video?.srcObject?.getVideoTracks?.()?.[0];
+        if (!track) return alert("Start the camera first.");
+        state.torchOn = !state.torchOn;
+        await track.applyConstraints({ advanced: [{ torch: state.torchOn }] });
+        document.getElementById("torchBtn").textContent = `Torch: ${state.torchOn ? "On" : "Off"}`;
+      } catch {
+        state.torchOn = false;
+        document.getElementById("torchBtn").textContent = "Torch: Unsupported";
+      }
+    });
+
+    function renderIdentify() {
+      const box = document.getElementById("identifyResult");
+      const list = document.getElementById("identifyList");
+      list.innerHTML = state.identifyHits.map(h => `<li>${h.isbn} — ${h.title} → <b>${h.shelf}</b></li>`).join("");
+      if (!state.identifyHits.length) {
+        box.className = "p-4 rounded-xl bg-slate-950 border border-slate-800 text-center text-sm text-slate-300";
+        box.textContent = "No books checked yet.";
+        return;
+      }
+      const shelves = new Set(state.identifyHits.map(h => h.shelf));
+      if (shelves.size === 1) {
+        const [only] = shelves;
+        box.className = "p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/50 text-center text-emerald-300 font-bold text-lg";
+        box.textContent = `Match: ${only} (${state.identifyHits.length}/${state.identifyHits.length})`;
+      } else {
+        box.className = "p-4 rounded-xl bg-amber-500/15 border border-amber-500/50 text-center text-amber-300 font-semibold";
+        box.textContent = `Mixed shelves detected: ${[...shelves].join(", ")}`;
+      }
+    }
+
+    function toCsv() {
+      return Papa.unparse([...state.books.values()], {
+        columns: ["isbn", "title", "author", "series", "shelf", "scanned_at"]
+      });
+    }
+
+    function mergeRows(rows) {
+      let added = 0, skipped = 0;
+      for (const r of rows) {
+        const isbn = normalizeIsbn(r.isbn);
+        if (!isbn) continue;
+        if (state.books.has(isbn)) { skipped++; continue; }
+        state.books.set(isbn, {
+          isbn,
+          title: r.title || "",
+          author: r.author || "",
+          series: r.series || "",
+          shelf: r.shelf || "Unsorted",
+          scanned_at: r.scanned_at || new Date().toISOString()
+        });
+        added++;
+      }
+      saveBooks();
+      renderLibrary();
+      return { added, skipped };
+    }
+
+    function renderLibrary() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const items = [...state.books.values()].filter(b =>
+        !q || [b.isbn, b.title, b.author, b.series, b.shelf].some(v => (v || "").toLowerCase().includes(q))
+      );
+      document.getElementById("libraryList").innerHTML = items.map(b => `
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-medium text-sm truncate">${b.title || "(Metadata pending)"}</div>
+            <div class="text-xs text-slate-400">${b.author || "Unknown"} · ${b.isbn}</div>
+            <div class="text-xs text-emerald-300 mt-1">${b.shelf || "Unsorted"}${b.series ? ` · Series: ${b.series}` : ""}</div>
+          </div>
+          <button onclick="deleteBook('${b.isbn}')" class="text-xs text-rose-400 hover:text-rose-300 px-2 py-1">Delete</button>
+        </div>
+      `).join("") || `<p class="text-sm text-slate-500 text-center py-6">No matching books.</p>`;
+    }
+
+    window.deleteBook = function(isbn) {
+      state.books.delete(isbn);
+      saveBooks();
+      renderLibrary();
+    };
+
+    // Web Crypto AES-256-GCM
+    async function deriveKey(password, saltBytes) {
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
+      return crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt: saltBytes, iterations: 100000, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    }
+
+    function bytesToB64(bytes) {
+      return btoa(String.fromCharCode(...bytes));
+    }
+    function b64ToBytes(b64) {
+      return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    }
+
+    async function encryptCsv(csvText, password) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveKey(password, salt);
+      const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(csvText));
+      return btoa(JSON.stringify({ salt: bytesToB64(salt), iv: bytesToB64(iv), data: bytesToB64(new Uint8Array(cipher)) }));
+    }
+
+    async function decryptCsv(b64Payload, password) {
+      const payload = JSON.parse(atob(b64Payload.trim()));
+      const key = await deriveKey(password, b64ToBytes(payload.salt));
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(payload.iv) }, key, b64ToBytes(payload.data));
+      return new TextDecoder().decode(plain);
+    }
+
+    function getSyncCfg() {
+      return {
+        owner: document.getElementById("ghOwner").value.trim(),
+        repo: document.getElementById("ghRepo").value.trim(),
+        branch: document.getElementById("ghBranch").value.trim() || "main",
+        path: document.getElementById("ghPath").value.trim() || "library.csv.enc",
+        token: document.getElementById("ghToken").value.trim(),
+        password: document.getElementById("encPass").value
+      };
+    }
+
+    function saveSyncCfg() {
+      const cfg = getSyncCfg();
+      localStorage.setItem(SYNC_KEY, JSON.stringify({ owner: cfg.owner, repo: cfg.repo, branch: cfg.branch, path: cfg.path, token: cfg.token }));
+    }
+
+    async function pullFromGitHub() {
+      saveSyncCfg();
+      const cfg = getSyncCfg();
+      const status = document.getElementById("syncStatus");
+      if (!cfg.owner || !cfg.repo || !cfg.token || !cfg.password) return (status.textContent = "Fill in owner, repo, token, and password.");
+      status.textContent = "Pulling from GitHub...";
+      const url = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${cfg.path}?ref=${cfg.branch}`;
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${cfg.token}`, Accept: "application/vnd.github+json" } });
+      if (res.status === 404) return (status.textContent = "Remote file not found yet. Push first.");
+      if (!res.ok) return (status.textContent = `Pull failed (${res.status}).`);
+      const json = await res.json();
+      const csvText = await decryptCsv(json.content.replace(/\n/g, ""), cfg.password);
+      const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
+      const { added, skipped } = mergeRows(parsed.data);
+      status.textContent = `Merged: +${added} new, ${skipped} duplicates skipped.`;
+    }
+
+    async function pushToGitHub() {
+      saveSyncCfg();
+      const cfg = getSyncCfg();
+      const status = document.getElementById("syncStatus");
+      if (!cfg.owner || !cfg.repo || !cfg.token || !cfg.password) return (status.textContent = "Fill in owner, repo, token, and password.");
+      status.textContent = "Encrypting & pushing...";
+      const apiBase = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${cfg.path}`;
+      let sha;
+      const head = await fetch(`${apiBase}?ref=${cfg.branch}`, { headers: { Authorization: `Bearer ${cfg.token}` } });
+      if (head.ok) sha = (await head.json()).sha;
+
+      const encrypted = await encryptCsv(toCsv(), cfg.password);
+      const res = await fetch(apiBase, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${cfg.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: `Sync library (${state.books.size} books)`,
+          content: btoa(encrypted),
+          branch: cfg.branch,
+          ...(sha ? { sha } : {})
+        })
+      });
+      status.textContent = res.ok ? `Pushed ${state.books.size} encrypted books.` : `Push failed (${res.status}).`;
+    }
+
+    // Wiring
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.tab;
+        ["scan", "identify", "library", "sync"].forEach(t => {
+          document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab);
+        });
+        document.querySelectorAll(".tab-btn").forEach(b => b.className = "tab-btn py-3 " + (b === btn ? "text-emerald-400 font-semibold" : "text-slate-400"));
+        if (tab === "library") renderLibrary();
+      });
+    });
+
+    document.getElementById("shelfInput").value = state.activeShelf;
+    document.getElementById("saveShelfBtn").addEventListener("click", () => {
+      state.activeShelf = document.getElementById("shelfInput").value.trim();
+      localStorage.setItem(SHELF_KEY, state.activeShelf);
+      updateHeader();
+    });
+    document.getElementById("startScanBtn").addEventListener("click", () => startScanner(false));
+    document.getElementById("startIdentifyCamBtn").addEventListener("click", () => startScanner(true));
+    document.getElementById("stopScanBtn").addEventListener("click", stopScanner);
+    document.getElementById("resetIdentifyBtn").addEventListener("click", () => { state.identifyHits = []; renderIdentify(); });
+    document.getElementById("manualAddBtn").addEventListener("click", () => {
+      const el = document.getElementById("manualIsbn");
+      handleIsbn(el.value);
+      el.value = "";
+    });
+    document.getElementById("searchInput").addEventListener("input", renderLibrary);
+    document.getElementById("fetchMissingBtn").addEventListener("click", async () => {
+      for (const [isbn, b] of state.books.entries()) {
+        if (!b.title && !b.author) {
+          Object.assign(b, await fetchMetadata(isbn));
+          state.books.set(isbn, b);
+        }
+      }
+      saveBooks();
+      renderLibrary();
+    });
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      const blob = new Blob([toCsv()], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `library_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    });
+    document.getElementById("importCsvInput").addEventListener("change", e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      Papa.parse(file, {
+        header: true,
+        skipEmptyLines: true,
+        complete: res => {
+          const { added, skipped } = mergeRows(res.data);
+          alert(`Imported: +${added} new, ${skipped} duplicates skipped.`);
+        }
+      });
+    });
+    document.getElementById("pullSyncBtn").addEventListener("click", pullFromGitHub);
+    document.getElementById("pushSyncBtn").addEventListener("click", pushToGitHub);
+
+    const savedCfg = JSON.parse(localStorage.getItem(SYNC_KEY) || "{}");
+    if (savedCfg.owner) document.getElementById("ghOwner").value = savedCfg.owner;
+    if (savedCfg.repo) document.getElementById("ghRepo").value = savedCfg.repo;
+    if (savedCfg.branch) document.getElementById("ghBranch").value = savedCfg.branch;
+    if (savedCfg.path) document.getElementById("ghPath").value = savedCfg.path;
+    if (savedCfg.token) document.getElementById("ghToken").value = savedCfg.token;
+
+    loadBooks();
+    updateHeader();
+    renderShelfHistory();
+  </script>
+</body>
+</html>
