@@ -39,6 +39,11 @@
           </div>
           <button id="torchBtn" class="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-2 rounded-lg text-sm">Torch: Off</button>
         </div>
+
+        <select id="cameraSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200">
+          <option value="">Tap "Start Camera" to detect lenses...</option>
+        </select>
+
         <div id="reader" class="w-full rounded-lg overflow-hidden bg-black min-h-[240px]"></div>
         <div class="flex gap-2">
           <input id="manualIsbn" placeholder="Manual ISBN-13 / ISBN-10"
@@ -262,18 +267,18 @@
         if (prev && list.some(d => d.id === prev)) select.value = prev;
       } catch {}
     }
-    
+
     async function startScanner(forIdentify = false) {
       state.identifyMode = forIdentify;
       await stopScanner();
-    
+
       const select = document.getElementById("cameraSelect");
       if (!select.value) await populateCameras();
-    
+
       const cameraConfig = select.value
         ? { deviceId: { exact: select.value } }
         : { facingMode: { ideal: "environment" } };
-    
+
       state.scanner = new Html5Qrcode("reader", {
         formatsToSupport: [
           Html5QrcodeSupportedFormats.EAN_13,
@@ -282,29 +287,34 @@
         useBarCodeDetectorIfSupported: true,
         verbose: false
       });
-    
+
       await state.scanner.start(
         cameraConfig,
         {
           fps: 15,
           disableFlip: true,
           videoConstraints: {
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          },
-          qrbox: (w, h) => ({
-            width: Math.floor(w * 0.92),
-            height: Math.floor(h * 0.65)
-          })
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            focusMode: { ideal: "continuous" }
+          }
+          // qrbox omitted so the decoder can read smaller/distant barcodes anywhere in the frame
         },
         text => handleIsbn(text),
         () => {}
       );
-    
-      // Refresh camera labels now that permission is granted
+
+      // Best-effort continuous autofocus on active track without altering framing
+      try {
+        const track = document.querySelector("#reader video")?.srcObject?.getVideoTracks?.()?.[0];
+        const caps = track?.getCapabilities?.();
+        if (caps?.focusMode?.includes?.("continuous")) {
+          await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+        }
+      } catch {}
+
       await populateCameras();
-    
-      // Re-enable torch button for the newly active lens
+
       const btn = document.getElementById("torchBtn");
       btn.disabled = false;
       btn.textContent = "Torch: Off";
@@ -316,18 +326,20 @@
         try { await state.scanner.stop(); await state.scanner.clear(); } catch {}
         state.scanner = null;
         state.torchOn = false;
-        document.getElementById("torchBtn").textContent = "Torch: Off";
+        const btn = document.getElementById("torchBtn");
+        btn.disabled = false;
+        btn.textContent = "Torch: Off";
       }
     }
 
     document.getElementById("torchBtn").addEventListener("click", async () => {
       const btn = document.getElementById("torchBtn");
       if (!state.scanner) return alert("Start the camera first.");
-    
+
       const video = document.querySelector("#reader video");
       const track = video?.srcObject?.getVideoTracks?.()?.[0];
       if (!track) return;
-    
+
       const caps = track.getCapabilities ? track.getCapabilities() : {};
       if (!caps.torch) {
         state.torchOn = false;
@@ -335,7 +347,7 @@
         btn.disabled = true;
         return;
       }
-    
+
       const next = !state.torchOn;
       try {
         await track.applyConstraints({ advanced: [{ torch: next }] });
