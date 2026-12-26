@@ -248,12 +248,32 @@
       document.getElementById("scanFeedback").innerHTML = `<span class="text-emerald-300">Moved ${b.title || isbn} to "${state.activeShelf}".</span>`;
     };
 
+    async function populateCameras() {
+      const select = document.getElementById("cameraSelect");
+      try {
+        const devices = await Html5Qrcode.getCameras();
+        const rear = devices.filter(d => /back|rear|environment/i.test(d.label));
+        const list = rear.length ? rear : devices;
+        if (!list.length) return;
+        const prev = select.value;
+        select.innerHTML = list
+          .map((d, i) => `<option value="${d.id}">${d.label || `Camera ${i + 1}`}</option>`)
+          .join("");
+        if (prev && list.some(d => d.id === prev)) select.value = prev;
+      } catch {}
+    }
+    
     async function startScanner(forIdentify = false) {
       state.identifyMode = forIdentify;
-      if (state.scanner) {
-        try { await state.scanner.stop(); } catch {}
-      }
-      const targetId = forIdentify ? "reader" : "reader";
+      await stopScanner();
+    
+      const select = document.getElementById("cameraSelect");
+      if (!select.value) await populateCameras();
+    
+      const cameraConfig = select.value
+        ? { deviceId: { exact: select.value } }
+        : { facingMode: { ideal: "environment" } };
+    
       state.scanner = new Html5Qrcode("reader", {
         formatsToSupport: [
           Html5QrcodeSupportedFormats.EAN_13,
@@ -262,22 +282,33 @@
         useBarCodeDetectorIfSupported: true,
         verbose: false
       });
-      
-      const config = {
-        fps: 15,
-        disableFlip: true,
-        videoConstraints: {
-          facingMode: { ideal: "environment" },
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
+    
+      await state.scanner.start(
+        cameraConfig,
+        {
+          fps: 15,
+          disableFlip: true,
+          videoConstraints: {
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          qrbox: (w, h) => ({
+            width: Math.floor(w * 0.92),
+            height: Math.floor(h * 0.65)
+          })
         },
-        qrbox: (w, h) => ({
-          width: Math.floor(w * 0.92),
-          height: Math.floor(h * 0.65)
-        })
-      };
-      
-      await state.scanner.start({ facingMode: "environment" }, config, text => handleIsbn(text), () => {});
+        text => handleIsbn(text),
+        () => {}
+      );
+    
+      // Refresh camera labels now that permission is granted
+      await populateCameras();
+    
+      // Re-enable torch button for the newly active lens
+      const btn = document.getElementById("torchBtn");
+      btn.disabled = false;
+      btn.textContent = "Torch: Off";
+      state.torchOn = false;
     }
 
     async function stopScanner() {
@@ -500,6 +531,9 @@
     document.getElementById("startIdentifyCamBtn").addEventListener("click", () => startScanner(true));
     document.getElementById("stopScanBtn").addEventListener("click", stopScanner);
     document.getElementById("resetIdentifyBtn").addEventListener("click", () => { state.identifyHits = []; renderIdentify(); });
+    document.getElementById("cameraSelect").addEventListener("change", () => {
+      if (state.scanner) startScanner(state.identifyMode);
+    });
     document.getElementById("manualAddBtn").addEventListener("click", () => {
       const el = document.getElementById("manualIsbn");
       handleIsbn(el.value);
