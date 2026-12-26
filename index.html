@@ -254,13 +254,33 @@
         try { await state.scanner.stop(); } catch {}
       }
       const targetId = forIdentify ? "reader" : "reader";
-      state.scanner = new Html5Qrcode(targetId);
-      await state.scanner.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 260, height: 140 }, formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.UPC_A] },
-        text => handleIsbn(text),
-        () => {}
-      );
+      state.scanner = new Html5Qrcode("reader", {
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.UPC_A
+        ],
+        useBarCodeDetectorIfSupported: true,
+        verbose: false
+      });
+      
+      const config = {
+        fps: 15,
+        disableFlip: true,
+        videoConstraints: {
+          facingMode: "environment",
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        },
+        // Gives generous quiet-zone margin; switch qrbox to undefined for full-frame scanning
+        qrbox: state.fullFrame
+          ? undefined
+          : (viewfinderWidth, viewfinderHeight) => ({
+              width: Math.floor(viewfinderWidth * 0.92),
+              height: Math.floor(viewfinderHeight * 0.65)
+            })
+      };
+      
+      await state.scanner.start({ facingMode: "environment" }, config, text => handleIsbn(text), () => {});
     }
 
     async function stopScanner() {
