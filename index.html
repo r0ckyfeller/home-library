@@ -267,17 +267,14 @@
         fps: 15,
         disableFlip: true,
         videoConstraints: {
-          facingMode: "environment",
-          width: { ideal: 1920 },
-          height: { ideal: 1080 }
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
         },
-        // Gives generous quiet-zone margin; switch qrbox to undefined for full-frame scanning
-        qrbox: state.fullFrame
-          ? undefined
-          : (viewfinderWidth, viewfinderHeight) => ({
-              width: Math.floor(viewfinderWidth * 0.92),
-              height: Math.floor(viewfinderHeight * 0.65)
-            })
+        qrbox: (w, h) => ({
+          width: Math.floor(w * 0.92),
+          height: Math.floor(h * 0.65)
+        })
       };
       
       await state.scanner.start({ facingMode: "environment" }, config, text => handleIsbn(text), () => {});
