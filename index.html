@@ -296,27 +296,25 @@
       const btn = document.getElementById("torchBtn");
       if (!state.scanner) return alert("Start the camera first.");
     
-      try {
-        const caps = state.scanner.getRunningTrackCameraCapabilities();
-        const torch = caps?.torchFeature?.();
-        if (torch && torch.isSupported()) {
-          const next = !torch.value();
-          await torch.apply(next);
-          state.torchOn = next;
-          btn.textContent = `Torch: ${next ? "On" : "Off"}`;
-          return;
-        }
+      const video = document.querySelector("#reader video");
+      const track = video?.srcObject?.getVideoTracks?.()?.[0];
+      if (!track) return;
     
-        // Fallback for builds/devices where torchFeature() isn't exposed
-        const video = document.querySelector("#reader video");
-        const track = video?.srcObject?.getVideoTracks?.()?.[0];
-        const next = !state.torchOn;
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (!caps.torch) {
+        state.torchOn = false;
+        btn.textContent = "Torch: N/A";
+        btn.disabled = true;
+        return;
+      }
+    
+      const next = !state.torchOn;
+      try {
         await track.applyConstraints({ advanced: [{ torch: next }] });
         state.torchOn = next;
         btn.textContent = `Torch: ${next ? "On" : "Off"}`;
       } catch {
-        state.torchOn = false;
-        btn.textContent = "Torch: Unsupported";
+        btn.textContent = "Torch: Failed";
       }
     });
 
