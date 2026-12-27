@@ -252,22 +252,41 @@
       saveBooks();
       document.getElementById("scanFeedback").innerHTML = `<span class="text-emerald-300">Moved ${b.title || isbn} to "${state.activeShelf}".</span>`;
     };
-
+    
     async function populateCameras() {
       const select = document.getElementById("cameraSelect");
+      const prevValue = select.value;
+    
       try {
         const devices = await Html5Qrcode.getCameras();
-        const rear = devices.filter(d => /back|rear|environment/i.test(d.label));
-        const list = rear.length ? rear : devices;
-        if (!list.length) return;
-        const prev = select.value;
-        select.innerHTML = list
-          .map((d, i) => `<option value="${d.id}">${d.label || `Camera ${i + 1}`}</option>`)
+        if (!devices || !devices.length) return;
+    
+        // Sort rear/environment cameras first, but keep ALL lenses available
+        const sorted = [...devices].sort((a, b) => {
+          const aRear = /back|rear|environment|0\b/i.test(a.label) ? 0 : 1;
+          const bRear = /back|rear|environment|0\b/i.test(b.label) ? 0 : 1;
+          return aRear - bRear;
+        });
+    
+        select.innerHTML = sorted
+          .map((d, i) => {
+            const label = d.label || `Camera ${i + 1}`;
+            return `<option value="${d.id}">${label}</option>`;
+          })
           .join("");
-        if (prev && list.some(d => d.id === prev)) select.value = prev;
-      } catch {}
+    
+        if (prevValue && sorted.some(d => d.id === prevValue)) {
+          select.value = prevValue;
+        } else {
+          const firstRear = sorted.find(d => /back|rear|environment/i.test(d.label));
+          if (firstRear) select.value = firstRear.id;
+        }
+      } catch (err) {
+        document.getElementById("scanFeedback").textContent =
+          `Camera list error: ${err?.message || err}`;
+      }
     }
-
+    
     async function startScanner(forIdentify = false) {
       state.identifyMode = forIdentify;
       const feedback = document.getElementById("scanFeedback");
@@ -276,11 +295,7 @@
       await stopScanner();
     
       const select = document.getElementById("cameraSelect");
-      if (!select.value) await populateCameras();
-    
-      const cameraConfig = select.value
-        ? { deviceId: { exact: select.value } }
-        : { facingMode: { ideal: "environment" } };
+      const chosenId = select.value;
     
       const baseOptions = {
         formatsToSupport: [
@@ -291,35 +306,43 @@
         verbose: false
       };
     
-      const runWithConstraints = async (videoConstraints) => {
+      const tryStart = async (cameraConfig, videoConstraints) => {
         state.scanner = new Html5Qrcode("reader", baseOptions);
         await state.scanner.start(
           cameraConfig,
-          {
-            fps: 15,
-            disableFlip: true,
-            videoConstraints
-          },
+          { fps: 15, disableFlip: true, videoConstraints },
           text => handleIsbn(text),
           () => {}
         );
       };
     
+      const primaryConfig = chosenId
+        ? { deviceId: { exact: chosenId } }
+        : { facingMode: { ideal: "environment" } };
+    
       try {
         try {
-          await runWithConstraints({
-            width: { ideal: 1920 },
-            height: { ideal: 1080 }
-          });
+          await tryStart(primaryConfig, { width: { ideal: 1920 }, height: { ideal: 1080 } });
         } catch {
           await stopScanner();
-          await runWithConstraints({
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          });
+          try {
+            await tryStart(primaryConfig, { width: { ideal: 1280 }, height: { ideal: 720 } });
+          } catch {
+            // Fallback if exact deviceId is stale/rejected on this browser
+            await stopScanner();
+            select.value = "";
+            await tryStart({ facingMode: { ideal: "environment" } }, { width: { ideal: 1280 }, height: { ideal: 720 } });
+          }
         }
     
-        // Best-effort continuous autofocus after the stream is active
+        // Populate labels AFTER permission is granted, without overwriting user's chosen lens
+        const currentId = select.value;
+        await populateCameras();
+        if (currentId && [...select.options].some(o => o.value === currentId)) {
+          select.value = currentId;
+        }
+    
+        // Best-effort continuous autofocus
         try {
           const track = document.querySelector("#reader video")?.srcObject?.getVideoTracks?.()?.[0];
           const caps = track?.getCapabilities?.();
@@ -327,8 +350,6 @@
             await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
           }
         } catch {}
-    
-        await populateCameras();
     
         const btn = document.getElementById("torchBtn");
         btn.disabled = false;
@@ -340,7 +361,6 @@
         feedback.innerHTML = `<span class="text-rose-400">Camera failed to start:</span> ${err?.message || err}`;
       }
     }
-
     async function stopScanner() {
       if (state.scanner) {
         try { await state.scanner.stop(); await state.scanner.clear(); } catch {}
@@ -563,8 +583,10 @@
     document.getElementById("startIdentifyCamBtn").addEventListener("click", () => startScanner(true));
     document.getElementById("stopScanBtn").addEventListener("click", stopScanner);
     document.getElementById("resetIdentifyBtn").addEventListener("click", () => { state.identifyHits = []; renderIdentify(); });
-    document.getElementById("cameraSelect").addEventListener("change", () => {
-      if (state.scanner) startScanner(state.identifyMode);
+    document.getElementById("cameraSelect").addEventListener("change", async () => {
+      if (state.scanner || !document.getElementById("tab-scan").classList.contains("hidden")) {
+        await startScanner(state.identifyMode);
+      }
     });
     document.getElementById("manualAddBtn").addEventListener("click", () => {
       const el = document.getElementById("manualIsbn");
