@@ -550,13 +550,17 @@
 
       try {
         await state.scanner.start(
-          { facingMode: "environment" },
           {
-            fps: 12,
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          },
+          {
+            fps: 15,
             disableFlip: true,
-            qrbox: (viewfinderWidth, viewfinderHeight) => ({
-              width: Math.max(220, Math.floor(viewfinderWidth * state.frameBoxRatio.w)),
-              height: Math.max(120, Math.floor(viewfinderHeight * state.frameBoxRatio.h))
+            qrbox: (vw, vh) => ({
+              width: Math.max(240, Math.floor(vw * 0.92)),
+              height: Math.max(96, Math.floor(vh * 0.34))
             })
           },
           text => handleIsbn(text),
