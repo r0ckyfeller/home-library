@@ -142,6 +142,7 @@
           class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium">
           Start Shelf Check Camera
         </button>
+        <div id="identifyReader" class="hidden w-full min-h-[240px] rounded-xl overflow-hidden bg-black border border-slate-800"></div>
         <div id="identifyResult" class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-center text-sm text-slate-300">
           No books checked yet.
         </div>
@@ -214,7 +215,10 @@
       activeShelf: localStorage.getItem(SHELF_KEY) || "",
       shelfLocked: Boolean(localStorage.getItem(SHELF_KEY)),
       scanner: null,
-      roiTimer: null,
+      scannerTarget: null,
+      frameBoxRatio: { w: 0.88, h: 0.56 },
+      wasmTimer: null,
+      wasmReader: null,
       torchOn: false,
       lastScan: { isbn: "", time: 0 },
       identifyMode: false,
@@ -399,6 +403,7 @@
       state.lastScan = { isbn, time: now };
 
       if (state.identifyMode) {
+        if (state.identifyHits.some(h => h.isbn === isbn)) return;
         const existing = state.books.get(isbn);
         state.identifyHits.push({ isbn, shelf: existing?.shelf || "(Unscanned)", title: existing?.title || isbn });
         renderIdentify();
@@ -452,35 +457,61 @@
       feedback.innerHTML = `Moved <b>${b.title || isbn}</b> to "${state.activeShelf}".`;
     };
 
-    function startCenterCropRetry() {
-      stopCenterCropRetry();
-      const canvas = document.createElement("canvas");
-      const ctx = canvas.getContext("2d");
-      state.roiTimer = setInterval(async () => {
-        if (!state.scanner) return;
-        const video = document.querySelector("#reader video");
-        if (!video || video.readyState < 2 || !video.videoWidth) return;
-        const cropW = Math.floor(video.videoWidth * 0.55);
-        const cropH = Math.floor(video.videoHeight * 0.35);
-        const sx = Math.floor((video.videoWidth - cropW) / 2);
-        const sy = Math.floor((video.videoHeight - cropH) / 2);
-        canvas.width = cropW * 1.5;
-        canvas.height = cropH * 1.5;
-        ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, canvas.width, canvas.height);
-        try {
-          const blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.85));
-          if (!blob) return;
-          const file = new File([blob], "roi.jpg", { type: "image/jpeg" });
-          const text = await state.scanner.scanFile(file, false);
-          if (text) handleIsbn(text);
-        } catch {}
-      }, 650);
+    async function getWasmReader() {
+      if (state.wasmReader) return state.wasmReader;
+      try {
+        const mod = await import("https://cdn.jsdelivr.net/npm/zxing-wasm@2/dist/es/reader/index.js");
+        state.wasmReader = mod.readBarcodes;
+        return state.wasmReader;
+      } catch {
+        return null;
+      }
     }
 
-    function stopCenterCropRetry() {
-      if (state.roiTimer) {
-        clearInterval(state.roiTimer);
-        state.roiTimer = null;
+    function startFrameBoxWasmFallback() {
+      stopFrameBoxWasmFallback();
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      let busy = false;
+
+      state.wasmTimer = setInterval(async () => {
+        if (busy || !state.scanner || !state.scannerTarget) return;
+        const video = document.querySelector(`#${state.scannerTarget} video`);
+        if (!video || video.readyState < 2 || !video.videoWidth) return;
+        const readBarcodes = await getWasmReader();
+        if (!readBarcodes) return;
+
+        busy = true;
+        try {
+          // Match the green qrbox crop inside the video frame so small codes anywhere in the box decode.
+          const cropW = Math.floor(video.videoWidth * state.frameBoxRatio.w);
+          const cropH = Math.floor(video.videoHeight * state.frameBoxRatio.h);
+          const sx = Math.floor((video.videoWidth - cropW) / 2);
+          const sy = Math.floor((video.videoHeight - cropH) / 2);
+          const scale = cropW < 900 ? Math.min(2, 900 / cropW) : 1;
+
+          canvas.width = Math.max(1, Math.floor(cropW * scale));
+          canvas.height = Math.max(1, Math.floor(cropH * scale));
+          ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, canvas.width, canvas.height);
+
+          const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const results = await readBarcodes(img, {
+            formats: ["EAN13", "UPCA"],
+            tryHarder: true,
+            tryRotate: true
+          });
+          if (results?.length && results[0].text) {
+            await handleIsbn(results[0].text);
+          }
+        } catch {}
+        finally { busy = false; }
+      }, 450);
+    }
+
+    function stopFrameBoxWasmFallback() {
+      if (state.wasmTimer) {
+        clearInterval(state.wasmTimer);
+        state.wasmTimer = null;
       }
     }
 
@@ -500,37 +531,62 @@
 
     async function startScanner(forIdentify = false) {
       state.identifyMode = forIdentify;
+      const targetId = forIdentify ? "identifyReader" : "reader";
       const feedback = document.getElementById("scanFeedback");
       await stopScanner();
-      state.scanner = new Html5Qrcode("reader", {
+
+      if (forIdentify) {
+        document.getElementById("identifyReader").classList.remove("hidden");
+        document.getElementById("identifyResult").textContent = "Starting camera...";
+      }
+
+      state.scanner = new Html5Qrcode(targetId, {
         formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.UPC_A],
         useBarCodeDetectorIfSupported: true,
+        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
         verbose: false
       });
+      state.scannerTarget = targetId;
+
       try {
         await state.scanner.start(
           { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 260, height: 140 } },
+          {
+            fps: 12,
+            disableFlip: true,
+            qrbox: (viewfinderWidth, viewfinderHeight) => ({
+              width: Math.max(220, Math.floor(viewfinderWidth * state.frameBoxRatio.w)),
+              height: Math.max(120, Math.floor(viewfinderHeight * state.frameBoxRatio.h))
+            })
+          },
           text => handleIsbn(text),
           () => {}
         );
-        startCenterCropRetry();
-        syncTorchAvailability();
-        document.getElementById("toggleScanBtn").textContent = "Stop Scanning";
-        document.getElementById("toggleIdentifyCamBtn").textContent = "Stop Shelf Check Camera";
-        feedback.textContent = "Scanning active.";
+        startFrameBoxWasmFallback();
+        if (!forIdentify) syncTorchAvailability();
+        document.getElementById("toggleScanBtn").textContent = !forIdentify ? "Stop Scanning" : "Start Scanning";
+        document.getElementById("toggleIdentifyCamBtn").textContent = forIdentify ? "Stop Shelf Check Camera" : "Start Shelf Check Camera";
+        feedback.textContent = "Scanning inside green frame (handles smaller barcodes).";
+        if (forIdentify) {
+          document.getElementById("identifyResult").textContent = "Point camera at 1–3 books to check their shelf.";
+        }
       } catch (err) {
-        feedback.innerHTML = `<span class="text-rose-400">Camera failed:</span> ${err?.message || err}`;
+        await stopScanner();
+        const msg = `<span class="text-rose-400">Camera failed:</span> ${err?.message || err}`;
+        feedback.innerHTML = msg;
+        if (forIdentify) document.getElementById("identifyResult").innerHTML = msg;
       }
     }
 
     async function stopScanner() {
-      stopCenterCropRetry();
+      stopFrameBoxWasmFallback();
       if (state.scanner) {
         try { await state.scanner.stop(); await state.scanner.clear(); } catch {}
         state.scanner = null;
         state.torchOn = false;
       }
+      state.scannerTarget = null;
+      document.getElementById("identifyReader").classList.add("hidden");
       document.getElementById("torchBtn").classList.add("hidden");
       document.getElementById("toggleScanBtn").textContent = "Start Scanning";
       document.getElementById("toggleIdentifyCamBtn").textContent = "Start Shelf Check Camera";
@@ -720,7 +776,8 @@
       }
     }
 
-    function switchTab(tab) {
+    async function switchTab(tab) {
+      if (state.scanner) await stopScanner();
       ["scan", "identify", "library", "sync"].forEach(t => {
         document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab);
       });
