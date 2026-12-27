@@ -9,57 +9,139 @@
   <script src="https://unpkg.com/html5-qrcode"></script>
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen pb-20">
-  <header class="sticky top-0 z-20 bg-slate-900/95 border-b border-slate-800 px-4 py-3 flex items-center justify-between">
-    <div>
-      <h1 class="font-bold text-lg tracking-tight">ShelfScan</h1>
-      <p id="statusLine" class="text-xs text-slate-400">0 books stored</p>
+<body class="bg-slate-950 text-slate-100 min-h-screen pb-24">
+  <!-- Top Bar -->
+  <header class="sticky top-0 z-20 bg-slate-900/95 backdrop-blur border-b border-slate-800">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h1 class="font-bold text-lg tracking-tight leading-tight">ShelfScan</h1>
+        <p id="statusLine" class="text-xs text-slate-400">0 books stored</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="syncChipBtn" type="button"
+          class="text-xs px-3 py-1.5 rounded-full border border-slate-700 bg-slate-800/90 text-slate-200 hover:border-emerald-500/60 transition">
+          Synced
+        </button>
+      </div>
     </div>
-    <span id="shelfBadge" class="text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2.5 py-1 rounded-full">No shelf set</span>
   </header>
 
-  <main class="max-w-xl mx-auto p-4 space-y-4">
+  <main class="max-w-5xl mx-auto p-4">
     <!-- SCAN TAB -->
-    <section id="tab-scan" class="space-y-4">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2">
-        <label class="block text-xs uppercase tracking-wider text-slate-400">Active Shelf / Room Tag</label>
-        <div class="flex gap-2">
-          <input id="shelfInput" list="shelfHistory" placeholder="e.g. Living Room - Top Shelf"
-            class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-400" />
-          <button id="saveShelfBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-sm font-medium">Lock</button>
+    <section id="tab-scan" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <!-- Left Column: Shelf Context + Camera Stage -->
+      <div class="lg:col-span-7 space-y-4">
+        <!-- Active Shelf Card -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Active Shelf / Room</span>
+            <span id="shelfStateHint" class="text-[11px] text-slate-500">Defaults to Unsorted</span>
+          </div>
+
+          <div id="shelfLockedView" class="hidden flex items-center justify-between gap-2 bg-slate-950 border border-emerald-500/30 rounded-xl px-3 py-2">
+            <div class="min-w-0">
+              <span class="text-[11px] text-emerald-400 block">Locked for batch</span>
+              <strong id="shelfLockedLabel" class="text-sm text-slate-100 truncate block"></strong>
+            </div>
+            <button id="editShelfBtn" type="button"
+              class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg shrink-0">
+              Change
+            </button>
+          </div>
+
+          <div id="shelfEditView" class="flex gap-2">
+            <input id="shelfInput" list="shelfHistory" placeholder="e.g. Living Room - Top Shelf"
+              class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-emerald-400" />
+            <button id="saveShelfBtn" type="button"
+              class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-sm font-medium shrink-0">
+              Lock
+            </button>
+          </div>
+          <datalist id="shelfHistory"></datalist>
+
+          <div id="recentShelvesRow" class="flex flex-wrap gap-1.5"></div>
         </div>
-        <datalist id="shelfHistory"></datalist>
+
+        <!-- Camera Stage -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <button id="toggleScanBtn" type="button"
+              class="flex-1 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition">
+              Start Scanning
+            </button>
+            <button id="torchBtn" type="button"
+              class="hidden bg-amber-500/15 text-amber-300 border border-amber-500/40 px-3.5 py-2.5 rounded-xl text-sm font-medium">
+              Torch: Off
+            </button>
+          </div>
+
+          <div class="relative rounded-xl overflow-hidden bg-black border border-slate-800">
+            <div id="reader" class="w-full min-h-[260px]"></div>
+            <div class="pointer-events-none absolute inset-x-0 top-0 p-2.5 flex items-center justify-between bg-gradient-to-b from-black/70 to-transparent text-[11px]">
+              <span id="overlayShelf" class="px-2 py-0.5 rounded bg-slate-950/80 text-emerald-300 border border-emerald-500/30">
+                Unsorted
+              </span>
+              <span id="overlayCount" class="px-2 py-0.5 rounded bg-slate-950/80 text-slate-200">
+                0 in batch
+              </span>
+            </div>
+          </div>
+
+          <div id="scanFeedback" class="text-sm rounded-xl p-3 bg-slate-950 border border-slate-800 text-slate-300">
+            Pick a shelf above, then start scanning.
+          </div>
+
+          <details class="bg-slate-950/70 border border-slate-800/90 rounded-xl px-3 py-2">
+            <summary class="text-xs text-slate-400 cursor-pointer select-none">Manual ISBN entry</summary>
+            <div class="flex gap-2 mt-2.5">
+              <input id="manualIsbn" placeholder="ISBN-13 or ISBN-10"
+                class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+              <button id="manualAddBtn" type="button"
+                class="bg-slate-800 hover:bg-slate-700 px-3.5 py-2 rounded-lg text-sm font-medium">
+                Add
+              </button>
+            </div>
+          </details>
+        </div>
       </div>
 
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex gap-2">
-            <button id="startScanBtn" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 rounded-lg text-sm font-medium">Start Camera</button>
-            <button id="stopScanBtn" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-2 rounded-lg text-sm">Stop</button>
+      <!-- Right Column: Live Session Feed & Sync Nudge -->
+      <aside class="lg:col-span-5 space-y-4">
+        <div id="syncNudgeCard" class="hidden bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+          <div class="text-xs">
+            <div class="font-semibold text-emerald-300">Unsynced local scans</div>
+            <div id="unsyncedCountText" class="text-slate-300">0 books waiting to push</div>
           </div>
-          <button id="torchBtn" class="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-2 rounded-lg text-sm">Torch: Off</button>
+          <button id="nudgeSyncBtn" type="button"
+            class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-2 rounded-xl shrink-0">
+            Go to Sync
+          </button>
         </div>
-        <div id="reader" class="w-full rounded-lg overflow-hidden bg-black min-h-[240px]"></div>
-        <div class="flex gap-2">
-          <input id="manualIsbn" placeholder="Manual ISBN-13 / ISBN-10"
-            class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-          <button id="manualAddBtn" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-sm">Add</button>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold">Session Batch</h2>
+            <button id="clearBatchBtn" type="button" class="text-xs text-slate-400 hover:text-slate-200">Clear feed</button>
+          </div>
+          <div id="sessionFeed" class="space-y-2 text-xs">
+            <p class="text-slate-500 py-6 text-center">Scanned books will appear here during your session.</p>
+          </div>
         </div>
-        <div id="scanFeedback" class="text-sm rounded-lg p-3 bg-slate-950 border border-slate-800 text-slate-300">
-          Ready to scan.
-        </div>
-      </div>
+      </aside>
     </section>
 
     <!-- IDENTIFY TAB -->
-    <section id="tab-identify" class="hidden space-y-4">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+    <section id="tab-identify" class="hidden max-w-xl mx-auto space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
           <h2 class="font-semibold">Identify Shelf</h2>
-          <button id="resetIdentifyBtn" class="text-xs bg-slate-800 px-3 py-1.5 rounded-lg">Reset</button>
+          <button id="resetIdentifyBtn" type="button" class="text-xs bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg">Reset</button>
         </div>
         <p class="text-xs text-slate-400">Scan 1–3 books from a shelf. If all match one stored tag, the shelf name appears below.</p>
-        <button id="startIdentifyCamBtn" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 rounded-lg text-sm font-medium">Scan With Camera</button>
+        <button id="toggleIdentifyCamBtn" type="button"
+          class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium">
+          Start Shelf Check Camera
+        </button>
         <div id="identifyResult" class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-center text-sm text-slate-300">
           No books checked yet.
         </div>
@@ -68,15 +150,15 @@
     </section>
 
     <!-- LIBRARY TAB -->
-    <section id="tab-library" class="hidden space-y-3">
-      <div class="flex gap-2">
+    <section id="tab-library" class="hidden max-w-3xl mx-auto space-y-3">
+      <div class="flex flex-wrap gap-2">
         <input id="searchInput" placeholder="Search title, author, ISBN, shelf..."
-          class="flex-1 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
-        <button id="fetchMissingBtn" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs">Fetch Missing</button>
+          class="flex-1 min-w-[200px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm" />
+        <button id="fetchMissingBtn" type="button" class="bg-slate-800 hover:bg-slate-700 px-3.5 py-2 rounded-xl text-xs font-medium">Fetch Missing</button>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button id="exportCsvBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-xs font-medium">Export Plain CSV</button>
-        <label class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs cursor-pointer">
+        <button id="exportCsvBtn" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-xl text-xs font-medium">Export Plain CSV</button>
+        <label class="bg-slate-800 hover:bg-slate-700 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer">
           Import & Merge CSV
           <input id="importCsvInput" type="file" accept=".csv,text/csv" class="hidden" />
         </label>
@@ -85,54 +167,93 @@
     </section>
 
     <!-- SYNC TAB -->
-    <section id="tab-sync" class="hidden space-y-4">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-        <h2 class="font-semibold">GitHub Encrypted Sync</h2>
+    <section id="tab-sync" class="hidden max-w-xl mx-auto space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-semibold">GitHub Encrypted Sync</h2>
+          <span id="lastSyncedLabel" class="text-[11px] text-slate-400">Never synced</span>
+        </div>
         <p class="text-xs text-slate-400">Credentials stay in your browser's localStorage. Library rows are encrypted client-side with AES-256-GCM before pushing.</p>
         <div class="grid grid-cols-2 gap-2">
-          <input id="ghOwner" placeholder="GitHub username/org" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-          <input id="ghRepo" placeholder="Repository name" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+          <input id="ghOwner" placeholder="GitHub username/org" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+          <input id="ghRepo" placeholder="Repository name" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <input id="ghBranch" placeholder="Branch (main)" value="main" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-          <input id="ghPath" placeholder="File path (library.csv.enc)" value="library.csv.enc" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+          <input id="ghBranch" placeholder="Branch (main)" value="main" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+          <input id="ghPath" placeholder="File path (library.csv.enc)" value="library.csv.enc" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
         </div>
-        <input id="ghToken" type="password" placeholder="Fine-grained PAT (Contents Read/Write)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-        <input id="encPass" type="password" placeholder="Encryption password (AES-256-GCM)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+        <input id="ghToken" type="password" placeholder="Fine-grained PAT (Contents Read/Write)" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+        <input id="encPass" type="password" placeholder="Encryption password (AES-256-GCM)" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
         <div class="flex gap-2">
-          <button id="pullSyncBtn" class="flex-1 bg-slate-800 hover:bg-slate-700 py-2.5 rounded-lg text-sm font-medium">Pull & Merge</button>
-          <button id="pushSyncBtn" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg text-sm font-medium">Encrypt & Push</button>
+          <button id="pullSyncBtn" type="button" class="flex-1 bg-slate-800 hover:bg-slate-700 py-2.5 rounded-xl text-sm font-medium">Pull & Merge</button>
+          <button id="pushSyncBtn" type="button" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-xl text-sm font-medium">Encrypt & Push</button>
         </div>
         <p id="syncStatus" class="text-xs text-slate-400"></p>
       </div>
     </section>
   </main>
 
-  <nav class="fixed bottom-0 inset-x-0 bg-slate-900 border-t border-slate-800 grid grid-cols-4 text-xs">
-    <button data-tab="scan" class="tab-btn py-3 text-emerald-400 font-semibold">Scan</button>
-    <button data-tab="identify" class="tab-btn py-3 text-slate-400">Shelf ID</button>
-    <button data-tab="library" class="tab-btn py-3 text-slate-400">Library</button>
-    <button data-tab="sync" class="tab-btn py-3 text-slate-400">Sync</button>
+  <!-- Contained Bottom Nav -->
+  <nav class="fixed bottom-3 inset-x-0 z-20 px-4 pointer-events-none">
+    <div class="max-w-md mx-auto bg-slate-900/95 backdrop-blur border border-slate-800 rounded-2xl grid grid-cols-4 text-xs shadow-xl pointer-events-auto overflow-hidden">
+      <button data-tab="scan" type="button" class="tab-btn py-3 text-emerald-400 font-semibold">Scan</button>
+      <button data-tab="identify" type="button" class="tab-btn py-3 text-slate-400">Shelf ID</button>
+      <button data-tab="library" type="button" class="tab-btn py-3 text-slate-400">Library</button>
+      <button data-tab="sync" type="button" class="tab-btn py-3 text-slate-400">Sync</button>
+    </div>
   </nav>
 
   <script>
     const STORAGE_KEY = "shelfscan_books_v1";
     const SHELF_KEY = "shelfscan_active_shelf_v1";
     const SYNC_KEY = "shelfscan_sync_cfg_v1";
+    const META_KEY = "shelfscan_sync_meta_v1";
 
     const state = {
       books: new Map(),
       activeShelf: localStorage.getItem(SHELF_KEY) || "",
+      shelfLocked: Boolean(localStorage.getItem(SHELF_KEY)),
       scanner: null,
       roiTimer: null,
       torchOn: false,
       lastScan: { isbn: "", time: 0 },
       identifyMode: false,
-      identifyHits: []
+      identifyHits: [],
+      batchFeed: [],
+      dirtyCount: Number(localStorage.getItem(META_KEY) ? JSON.parse(localStorage.getItem(META_KEY)).dirtyCount || 0 : 0),
+      lastSynced: localStorage.getItem(META_KEY) ? JSON.parse(localStorage.getItem(META_KEY)).lastSynced || "" : ""
     };
 
     function normalizeIsbn(raw) {
       return (raw || "").replace(/[^0-9X]/gi, "").toUpperCase();
+    }
+
+    function saveSyncMeta() {
+      localStorage.setItem(META_KEY, JSON.stringify({
+        dirtyCount: state.dirtyCount,
+        lastSynced: state.lastSynced
+      }));
+      updateSyncUI();
+    }
+
+    function updateSyncUI() {
+      const chip = document.getElementById("syncChipBtn");
+      const nudge = document.getElementById("syncNudgeCard");
+      const nudgeText = document.getElementById("unsyncedCountText");
+      const lastLabel = document.getElementById("lastSyncedLabel");
+
+      if (state.dirtyCount > 0) {
+        chip.textContent = `${state.dirtyCount} local · Sync`;
+        chip.className = "text-xs px-3 py-1.5 rounded-full border border-emerald-500/50 bg-emerald-500/15 text-emerald-300 font-medium transition";
+        nudge.classList.remove("hidden");
+        nudgeText.textContent = `${state.dirtyCount} book${state.dirtyCount === 1 ? "" : "s"} waiting to push`;
+      } else {
+        chip.textContent = "Synced";
+        chip.className = "text-xs px-3 py-1.5 rounded-full border border-slate-700 bg-slate-800/90 text-slate-200 hover:border-emerald-500/60 transition";
+        nudge.classList.add("hidden");
+      }
+
+      lastLabel.textContent = state.lastSynced ? `Synced ${state.lastSynced}` : "Never synced";
     }
 
     function loadBooks() {
@@ -142,22 +263,97 @@
       } catch { state.books = new Map(); }
     }
 
-    function saveBooks() {
+    function saveBooks(markDirty = true) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify([...state.books.values()]));
+      if (markDirty) {
+        state.dirtyCount += 1;
+        saveSyncMeta();
+      }
       updateHeader();
       renderShelfHistory();
     }
 
+    function renderShelfUI() {
+      const lockedView = document.getElementById("shelfLockedView");
+      const editView = document.getElementById("shelfEditView");
+      const input = document.getElementById("shelfInput");
+      input.value = state.activeShelf;
+
+      if (state.shelfLocked && state.activeShelf) {
+        lockedView.classList.remove("hidden");
+        editView.classList.add("hidden");
+        document.getElementById("shelfLockedLabel").textContent = state.activeShelf;
+      } else {
+        lockedView.classList.add("hidden");
+        editView.classList.remove("hidden");
+      }
+
+      const label = state.activeShelf || "Unsorted";
+      document.getElementById("overlayShelf").textContent = label;
+      document.getElementById("shelfStateHint").textContent = state.activeShelf ? "Locked" : "Defaults to Unsorted";
+    }
+
     function renderShelfHistory() {
       const shelves = [...new Set([...state.books.values()].map(b => b.shelf).filter(Boolean))];
-      document.getElementById("shelfHistory").innerHTML = shelves.map(s => `<option value="${s.replace(/"/g, "&quot;")}"></option>`).join("");
+      document.getElementById("shelfHistory").innerHTML = shelves
+        .map(s => `<option value="${s.replace(/"/g, "&quot;")}"></option>`).join("");
+
+      const row = document.getElementById("recentShelvesRow");
+      row.innerHTML = shelves.slice(0, 5).map(s => `
+        <button type="button" data-shelf="${s.replace(/"/g, "&quot;")}"
+          class="recent-shelf-chip text-[11px] px-2.5 py-1 rounded-full border ${
+            s === state.activeShelf
+              ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
+              : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200"
+          }">
+          ${s}
+        </button>
+      `).join("");
+
+      row.querySelectorAll(".recent-shelf-chip").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.activeShelf = btn.dataset.shelf;
+          state.shelfLocked = true;
+          localStorage.setItem(SHELF_KEY, state.activeShelf);
+          updateHeader();
+          renderShelfUI();
+          renderShelfHistory();
+        });
+      });
     }
 
     function updateHeader() {
       document.getElementById("statusLine").textContent = `${state.books.size} books stored`;
-      const badge = document.getElementById("shelfBadge");
-      badge.textContent = state.activeShelf ? `Shelf: ${state.activeShelf}` : "No shelf set";
+      document.getElementById("overlayCount").textContent = `${state.batchFeed.length} in batch`;
+      renderShelfUI();
     }
+
+    function renderBatchFeed() {
+      const feed = document.getElementById("sessionFeed");
+      if (!state.batchFeed.length) {
+        feed.innerHTML = `<p class="text-slate-500 py-6 text-center">Scanned books will appear here during your session.</p>`;
+        return;
+      }
+      feed.innerHTML = state.batchFeed.slice(0, 12).map(item => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-medium text-slate-100 truncate">${item.title || item.isbn}</div>
+            <div class="text-[11px] text-slate-400 truncate">${item.author || "Unknown"} · ${item.shelf}</div>
+          </div>
+          <button type="button" onclick="undoScan('${item.isbn}')"
+            class="text-[11px] text-slate-400 hover:text-rose-300 px-2 py-1 rounded bg-slate-900 border border-slate-800 shrink-0">
+            Undo
+          </button>
+        </div>
+      `).join("");
+    }
+
+    window.undoScan = function(isbn) {
+      state.books.delete(isbn);
+      state.batchFeed = state.batchFeed.filter(x => x.isbn !== isbn);
+      saveBooks(false);
+      renderBatchFeed();
+    };
 
     function beep(freq = 880, duration = 120) {
       try {
@@ -189,11 +385,7 @@
         const j = await r.json();
         const info = j.items?.[0]?.volumeInfo;
         if (info) {
-          return {
-            title: info.title || "",
-            author: (info.authors || []).join(", "),
-            series: ""
-          };
+          return { title: info.title || "", author: (info.authors || []).join(", "), series: "" };
         }
       } catch {}
       return { title: "", author: "", series: "" };
@@ -218,11 +410,12 @@
       if (state.books.has(isbn)) {
         const existing = state.books.get(isbn);
         beep(420, 220);
+        feedback.className = "text-sm rounded-xl p-3 bg-amber-500/10 border border-amber-500/40 text-amber-200";
         feedback.innerHTML = `
-          <div class="text-amber-300 font-medium">Duplicate: ${existing.title || isbn}</div>
-          <div class="text-xs text-slate-400 mt-1">Currently tagged: <b>${existing.shelf || "None"}</b></div>
+          <div class="font-medium">Already scanned: ${existing.title || isbn}</div>
+          <div class="text-xs text-amber-300/80 mt-0.5">Currently on <b>${existing.shelf || "None"}</b></div>
           ${state.activeShelf && state.activeShelf !== existing.shelf
-            ? `<button onclick="moveBook('${isbn}')" class="mt-2 bg-amber-500 text-slate-950 px-2.5 py-1 rounded text-xs font-semibold">Move to "${state.activeShelf}"</button>`
+            ? `<button type="button" onclick="moveBook('${isbn}')" class="mt-2 bg-amber-400 text-slate-950 px-2.5 py-1 rounded-lg text-xs font-semibold">Move to "${state.activeShelf}"</button>`
             : ""}`;
         return;
       }
@@ -230,23 +423,33 @@
       const shelf = state.activeShelf || "Unsorted";
       const record = { isbn, title: "", author: "", series: "", shelf, scanned_at: new Date().toISOString() };
       state.books.set(isbn, record);
-      saveBooks();
+      state.batchFeed.unshift(record);
+      saveBooks(true);
+      renderBatchFeed();
       beep(920, 110);
+
+      feedback.className = "text-sm rounded-xl p-3 bg-slate-950 border border-slate-800 text-slate-300";
       feedback.innerHTML = `<span class="text-emerald-300">Scanned ${isbn}</span> → looking up metadata...`;
 
       const meta = await fetchMetadata(isbn);
       Object.assign(record, meta);
       state.books.set(isbn, record);
-      saveBooks();
-      feedback.innerHTML = `<span class="text-emerald-300 font-medium">Added:</span> ${record.title || isbn} <span class="text-slate-400">(${record.author || "Unknown author"})</span>`;
+      saveBooks(false);
+      renderBatchFeed();
+
+      feedback.className = "text-sm rounded-xl p-3 bg-emerald-500/10 border border-emerald-500/35 text-emerald-200";
+      feedback.innerHTML = `<span class="font-semibold">Added:</span> ${record.title || isbn} <span class="text-emerald-300/80">(${record.author || "Unknown author"})</span>`;
     }
 
     window.moveBook = function(isbn) {
       const b = state.books.get(isbn);
       if (!b) return;
       b.shelf = state.activeShelf;
-      saveBooks();
-      document.getElementById("scanFeedback").innerHTML = `<span class="text-emerald-300">Moved ${b.title || isbn} to "${state.activeShelf}".</span>`;
+      saveBooks(true);
+      renderBatchFeed();
+      const feedback = document.getElementById("scanFeedback");
+      feedback.className = "text-sm rounded-xl p-3 bg-emerald-500/10 border border-emerald-500/35 text-emerald-200";
+      feedback.innerHTML = `Moved <b>${b.title || isbn}</b> to "${state.activeShelf}".`;
     };
 
     function startCenterCropRetry() {
@@ -281,6 +484,20 @@
       }
     }
 
+    function syncTorchAvailability() {
+      const btn = document.getElementById("torchBtn");
+      const track = document.querySelector("#reader video")?.srcObject?.getVideoTracks?.()?.[0];
+      const caps = track?.getCapabilities ? track.getCapabilities() : {};
+      if (caps.torch) {
+        btn.classList.remove("hidden");
+        btn.textContent = "Torch: Off";
+        state.torchOn = false;
+      } else {
+        btn.classList.add("hidden");
+        state.torchOn = false;
+      }
+    }
+
     async function startScanner(forIdentify = false) {
       state.identifyMode = forIdentify;
       const feedback = document.getElementById("scanFeedback");
@@ -298,7 +515,10 @@
           () => {}
         );
         startCenterCropRetry();
-        feedback.textContent = "Camera active (with center-crop upscaled retry for smaller barcodes).";
+        syncTorchAvailability();
+        document.getElementById("toggleScanBtn").textContent = "Stop Scanning";
+        document.getElementById("toggleIdentifyCamBtn").textContent = "Stop Shelf Check Camera";
+        feedback.textContent = "Scanning active.";
       } catch (err) {
         feedback.innerHTML = `<span class="text-rose-400">Camera failed:</span> ${err?.message || err}`;
       }
@@ -310,32 +530,23 @@
         try { await state.scanner.stop(); await state.scanner.clear(); } catch {}
         state.scanner = null;
         state.torchOn = false;
-        const btn = document.getElementById("torchBtn");
-        btn.disabled = false;
-        btn.textContent = "Torch: Off";
       }
+      document.getElementById("torchBtn").classList.add("hidden");
+      document.getElementById("toggleScanBtn").textContent = "Start Scanning";
+      document.getElementById("toggleIdentifyCamBtn").textContent = "Start Shelf Check Camera";
     }
 
     document.getElementById("torchBtn").addEventListener("click", async () => {
       const btn = document.getElementById("torchBtn");
-      if (!state.scanner) return alert("Start the camera first.");
-      const video = document.querySelector("#reader video");
-      const track = video?.srcObject?.getVideoTracks?.()?.[0];
+      const track = document.querySelector("#reader video")?.srcObject?.getVideoTracks?.()?.[0];
       if (!track) return;
-      const caps = track.getCapabilities ? track.getCapabilities() : {};
-      if (!caps.torch) {
-        state.torchOn = false;
-        btn.textContent = "Torch: N/A";
-        btn.disabled = true;
-        return;
-      }
       const next = !state.torchOn;
       try {
         await track.applyConstraints({ advanced: [{ torch: next }] });
         state.torchOn = next;
         btn.textContent = `Torch: ${next ? "On" : "Off"}`;
       } catch {
-        btn.textContent = "Torch: Failed";
+        btn.classList.add("hidden");
       }
     });
 
@@ -381,7 +592,7 @@
         });
         added++;
       }
-      saveBooks();
+      saveBooks(added > 0);
       renderLibrary();
       return { added, skipped };
     }
@@ -398,15 +609,17 @@
             <div class="text-xs text-slate-400">${b.author || "Unknown"} · ${b.isbn}</div>
             <div class="text-xs text-emerald-300 mt-1">${b.shelf || "Unsorted"}${b.series ? ` · Series: ${b.series}` : ""}</div>
           </div>
-          <button onclick="deleteBook('${b.isbn}')" class="text-xs text-rose-400 hover:text-rose-300 px-2 py-1">Delete</button>
+          <button type="button" onclick="deleteBook('${b.isbn}')" class="text-xs text-rose-400 hover:text-rose-300 px-2 py-1">Delete</button>
         </div>
       `).join("") || `<p class="text-sm text-slate-500 text-center py-6">No matching books.</p>`;
     }
 
     window.deleteBook = function(isbn) {
       state.books.delete(isbn);
-      saveBooks();
+      state.batchFeed = state.batchFeed.filter(x => x.isbn !== isbn);
+      saveBooks(true);
       renderLibrary();
+      renderBatchFeed();
     };
 
     async function deriveKey(password, saltBytes) {
@@ -469,6 +682,9 @@
       const csvText = await decryptCsv(json.content.replace(/\n/g, ""), cfg.password);
       const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
       const { added, skipped } = mergeRows(parsed.data);
+      state.lastSynced = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      if (added === 0) state.dirtyCount = 0;
+      saveSyncMeta();
       status.textContent = `Merged: +${added} new, ${skipped} duplicates skipped.`;
     }
 
@@ -494,30 +710,63 @@
           ...(sha ? { sha } : {})
         })
       });
-      status.textContent = res.ok ? `Pushed ${state.books.size} encrypted books.` : `Push failed (${res.status}).`;
+      if (res.ok) {
+        state.dirtyCount = 0;
+        state.lastSynced = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        saveSyncMeta();
+        status.textContent = `Pushed ${state.books.size} encrypted books.`;
+      } else {
+        status.textContent = `Push failed (${res.status}).`;
+      }
+    }
+
+    function switchTab(tab) {
+      ["scan", "identify", "library", "sync"].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab);
+      });
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        b.className = "tab-btn py-3 " + (b.dataset.tab === tab ? "text-emerald-400 font-semibold" : "text-slate-400");
+      });
+      if (tab === "library") renderLibrary();
+      if (tab === "sync") updateSyncUI();
     }
 
     document.querySelectorAll(".tab-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const tab = btn.dataset.tab;
-        ["scan", "identify", "library", "sync"].forEach(t => {
-          document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab);
-        });
-        document.querySelectorAll(".tab-btn").forEach(b => b.className = "tab-btn py-3 " + (b === btn ? "text-emerald-400 font-semibold" : "text-slate-400"));
-        if (tab === "library") renderLibrary();
-      });
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
+    document.getElementById("syncChipBtn").addEventListener("click", () => switchTab("sync"));
+    document.getElementById("nudgeSyncBtn").addEventListener("click", () => switchTab("sync"));
 
-    document.getElementById("shelfInput").value = state.activeShelf;
     document.getElementById("saveShelfBtn").addEventListener("click", () => {
       state.activeShelf = document.getElementById("shelfInput").value.trim();
+      state.shelfLocked = Boolean(state.activeShelf);
       localStorage.setItem(SHELF_KEY, state.activeShelf);
       updateHeader();
+      renderShelfHistory();
     });
-    document.getElementById("startScanBtn").addEventListener("click", () => startScanner(false));
-    document.getElementById("startIdentifyCamBtn").addEventListener("click", () => startScanner(true));
-    document.getElementById("stopScanBtn").addEventListener("click", stopScanner);
-    document.getElementById("resetIdentifyBtn").addEventListener("click", () => { state.identifyHits = []; renderIdentify(); });
+    document.getElementById("editShelfBtn").addEventListener("click", () => {
+      state.shelfLocked = false;
+      renderShelfUI();
+      document.getElementById("shelfInput").focus();
+    });
+
+    document.getElementById("toggleScanBtn").addEventListener("click", () => {
+      if (state.scanner && !state.identifyMode) stopScanner();
+      else startScanner(false);
+    });
+    document.getElementById("toggleIdentifyCamBtn").addEventListener("click", () => {
+      if (state.scanner && state.identifyMode) stopScanner();
+      else startScanner(true);
+    });
+    document.getElementById("resetIdentifyBtn").addEventListener("click", () => {
+      state.identifyHits = [];
+      renderIdentify();
+    });
+    document.getElementById("clearBatchBtn").addEventListener("click", () => {
+      state.batchFeed = [];
+      updateHeader();
+      renderBatchFeed();
+    });
     document.getElementById("manualAddBtn").addEventListener("click", () => {
       const el = document.getElementById("manualIsbn");
       handleIsbn(el.value);
@@ -531,7 +780,7 @@
           state.books.set(isbn, b);
         }
       }
-      saveBooks();
+      saveBooks(false);
       renderLibrary();
     });
     document.getElementById("exportCsvBtn").addEventListener("click", () => {
@@ -566,6 +815,8 @@
     loadBooks();
     updateHeader();
     renderShelfHistory();
+    renderBatchFeed();
+    updateSyncUI();
   </script>
 </body>
 </html>
